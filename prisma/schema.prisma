@@ -1,0 +1,132 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// 사용자 테이블
+model User {
+  id            String    @id @default(uuid())
+  name          String    @db.VarChar(50)
+  phone         String    @unique @db.VarChar(20)
+  phoneVerified Boolean   @default(false)
+  passwordHash  String?   @db.VarChar(255)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  // 관계
+  phoneVerifications PhoneVerification[]
+  surveyResults      SurveyResult[]
+  uploads            FileUpload[]
+  payments           Payment[]
+
+  @@index([phone])
+  @@map("users")
+}
+
+// 전화번호 인증 테이블
+model PhoneVerification {
+  id          String   @id @default(uuid())
+  phone       String   @db.VarChar(20)
+  code        String   @db.VarChar(6)
+  verified    Boolean  @default(false)
+  expiresAt   DateTime
+  requestCount Int      @default(1)
+  lastRequestAt DateTime @default(now())
+  createdAt   DateTime @default(now())
+
+  // 관계
+  user        User?    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId      String?
+
+  @@index([phone, code])
+  @@index([expiresAt])
+  @@map("phone_verifications")
+}
+
+// 설문 결과 테이블
+model SurveyResult {
+  id          String   @id @default(uuid())
+  userId      String
+  step        Int      // 설문 단계
+  answers     Json     // 설문 답변 (JSON 형태)
+  status      String   @default("pending") // pending, analyzing, completed, failed
+  aiAnalysis  Json?    // AI 분석 결과
+  approvalProbability Float?  // 승인 가능성 (0-100)
+  riskFactors Json?    // 불승인 리스크 요인
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // 관계
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([status])
+  @@map("survey_results")
+}
+
+// 파일 업로드 테이블
+model FileUpload {
+  id          String   @id @default(uuid())
+  userId      String
+  fileName    String   @db.VarChar(255)
+  originalName String  @db.VarChar(255)
+  mimeType    String   @db.VarChar(100)
+  fileSize    BigInt   // 바이트 단위
+  s3Key       String   @db.VarChar(500) // S3 객체 키
+  s3Url       String?  @db.VarChar(1000) // S3 URL
+  extractedText String? @db.Text // PDF에서 추출한 텍스트
+  status      String   @default("uploaded") // uploaded, processing, completed, failed
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // 관계
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([status])
+  @@map("file_uploads")
+}
+
+// 결제 기록 테이블
+model Payment {
+  id          String   @id @default(uuid())
+  userId      String
+  amount      Decimal  @db.Decimal(10, 2)
+  method      String   @db.VarChar(50) // bank_transfer, card, etc.
+  status      String   @default("pending") // pending, completed, failed, cancelled
+  bankName    String?  @db.VarChar(50)
+  accountNumber String? @db.VarChar(50)
+  accountHolder String? @db.VarChar(50)
+  paymentDate DateTime?
+  completedAt DateTime?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // 관계
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([status])
+  @@map("payments")
+}
+
+// 세션 관리 테이블 (선택사항, JWT 사용 시 불필요할 수 있음)
+model Session {
+  id        String   @id @default(uuid())
+  userId    String
+  token     String   @unique @db.VarChar(500)
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("sessions")
+}
+
