@@ -1,108 +1,77 @@
-import { NextRequest, NextResponse } from 'next/server';
-import { registerSchema } from '@/lib/validation/schemas';
-import { verifyPhoneCode } from '@/lib/security/phone-verification';
-import { hashPassword } from '@/lib/auth/password';
-import { setAuthCookie } from '@/lib/auth/cookies';
-import { generateToken } from '@/lib/auth/jwt';
-import { prisma } from '@/lib/db/prisma';
-import { sanitizeInput } from '@/lib/validation/schemas';
+// src/app/api/signup/route.ts
+import { NextResponse } from 'next/server'
+import { db } from "@/lib/firebase/firebaseAdmin";
+import { getAuth } from 'firebase-admin/auth'
+import { Timestamp } from 'firebase-admin/firestore'
 
-export async function POST(request: NextRequest) {
+
+
+export async function POST(req: Request) {
   try {
-    const body = await request.json();
-    const { name, phone, verificationCode, password } = body;
+    const { phoneNumber, name } = await req.json()
 
-    // 입력값 검증
-    const validationResult = registerSchema.safeParse({
-      name: sanitizeInput(name),
-      phone: sanitizeInput(phone),
-      verificationCode: sanitizeInput(verificationCode),
-      password: password ? sanitizeInput(password) : undefined,
-    });
-
-    if (!validationResult.success) {
+    if (!phoneNumber || !name) {
       return NextResponse.json(
-        {
-          success: false,
-          error: validationResult.error.errors[0].message,
-        },
+        { message: '필수 값이 누락되었습니다.' },
         { status: 400 }
-      );
+      )
     }
 
-    const { name: validatedName, phone: validatedPhone, verificationCode: code } = validationResult.data;
+    /**
+     * 1️⃣ (중요) 전화번호 인증 완료 여부 확인
+     * 예시: sms_auth 컬렉션 or redis or memory
+     */
+    const authSnap = await db
+      .collection('sms_auth')
+      .doc(phoneNumber)
+      .get()
 
-    // 인증번호 확인
-    const verificationResult = await verifyPhoneCode(validatedPhone, code);
-    if (!verificationResult.success) {
+    if (!authSnap.exists || authSnap.data()?.verified !== true) {
       return NextResponse.json(
-        {
-          success: false,
-          error: verificationResult.message,
-        },
-        { status: 400 }
-      );
+        { message: '전화번호 인증이 필요합니다.' },
+        { status: 401 }
+      )
     }
 
-    // 전화번호 정규화
-    const normalizedPhone = validatedPhone.replace(/-/g, '');
+    /**
+     * 2️⃣ Firebase Auth 계정 생성
+     */
+    const auth = getAuth()
 
-    // 중복 사용자 확인
-    const existingUser = await prisma.user.findUnique({
-      where: { phone: normalizedPhone },
-    });
+    const userRecord = await auth.createUser({
+      phoneNumber,
+    })
 
-    if (existingUser) {
-      return NextResponse.json(
-        {
-          success: false,
-          error: '이미 등록된 전화번호입니다.',
-        },
-        { status: 409 }
-      );
-    }
+    /**
+     * 3️⃣ users 컬렉션 생성
+     */
+    await db.collection('users').doc(userRecord.uid).set({
+      name,
+      phone: phoneNumber,
+      paymentStatus: 'NONE',
+      surveyCompleted: false,
+      createdAt: Timestamp.now(),
+      paidAt: null,
+    })
 
-    // 비밀번호 해시화 (선택사항)
-    const passwordHash = validationResult.data.password
-      ? await hashPassword(validationResult.data.password)
-      : null;
-
-    // 사용자 생성
-    const user = await prisma.user.create({
-      data: {
-        name: validatedName,
-        phone: normalizedPhone,
-        phoneVerified: true,
-        passwordHash,
-      },
-    });
-
-    // JWT 토큰 생성 및 쿠키 설정
-    const response = NextResponse.json({
+    return NextResponse.json({
       success: true,
-      data: {
-        user: {
-          id: user.id,
-          name: user.name,
-          phone: user.phone,
-          phoneVerified: user.phoneVerified,
-        },
-      },
-      message: '회원가입이 완료되었습니다.',
-    });
+      uid: userRecord.uid,
+    })
+  } catch (error: any) {
+    console.error('[REGISTER_ERROR]', error)
 
-    setAuthCookie(response, user.id, user.phone);
+    // 이미 존재하는 전화번호
+    if (error.code === 'auth/phone-number-already-exists') {
+      return NextResponse.json(
+        { message: '이미 가입된 전화번호입니다.' },
+        { status: 409 }
+      )
+    }
 
-    return response;
-  } catch (error) {
-    console.error('Registration error:', error);
     return NextResponse.json(
-      {
-        success: false,
-        error: '회원가입 중 오류가 발생했습니다.',
-      },
+      { message: '회원가입 처리 중 오류가 발생했습니다.' },
       { status: 500 }
-    );
+    )
   }
 }
-

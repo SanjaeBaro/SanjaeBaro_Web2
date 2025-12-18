@@ -10,6 +10,7 @@ const nextConfig = {
       sizeLimit: '10mb',
     },
   },
+  output: 'export'
 }
 
 module.exports = nextConfig

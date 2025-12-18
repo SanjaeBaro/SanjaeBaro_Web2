@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { FiCheckCircle } from "react-icons/fi";
 
 export default function LandingPage() {
+  
   return (
     <div className="min-h-screen">
       {/* Hero Section */}
@@ -19,7 +20,7 @@ export default function LandingPage() {
             </p>
             <div className='items-center justify-center flex'>
               <Link
-                href="/register"
+                href="/auth"
                 className="block w-full md:w-[220px] text-center bg-accent text-white px-8 py-4 rounded-lg 
                   text-lg font-semibold hover:bg-accent-dark transition-colors shadow-md"
                 >
@@ -28,7 +29,7 @@ export default function LandingPage() {
             </div>
             <p className="mt-4 text-sm text-[#6A7282]">
               이미 계정이 있으신가요?{' '}
-              <Link href="/login" className="text-primary hover:underline">
+              <Link href="/auth" className="text-primary hover:underline">
                 로그인
               </Link>
             </p>
